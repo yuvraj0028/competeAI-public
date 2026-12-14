@@ -1,0 +1,3 @@
+"""Auth service constants."""
+ACCESS_TOKEN_MAX_AGE = 86400
+REFRESH_TOKEN_MAX_AGE = 2592000

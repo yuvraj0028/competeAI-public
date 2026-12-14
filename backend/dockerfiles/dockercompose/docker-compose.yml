@@ -1,0 +1,52 @@
+services:
+  redis:
+    image: redis:7-alpine
+    ports:
+      - "6379:6379"
+
+  web:
+    build:
+      context: ../../
+      dockerfile: dockerfiles/Dockerfile
+    volumes:
+      - ../../:/app
+    env_file:
+      - ../../.env
+    ports:
+      - "8000:8000"
+    depends_on:
+      - redis
+    dns:
+      - 8.8.8.8
+      - 8.8.4.4
+    command: gunicorn --bind 0.0.0.0:8000 --workers 3 compete_ai.wsgi:application
+
+  worker:
+    build:
+      context: ../../
+      dockerfile: dockerfiles/Dockerfile
+    volumes:
+      - ../../:/app
+    env_file:
+      - ../../.env
+    depends_on:
+      - redis
+    dns:
+      - 8.8.8.8
+      - 8.8.4.4
+    command: celery -A compete_ai worker -l info -Q scraping,detection,ai_classify,ai_battlecard,notify,orchestration,maintenance,scrape_dynamic,default
+
+  beat:
+    build:
+      context: ../../
+      dockerfile: dockerfiles/Dockerfile
+    volumes:
+      - ../../:/app
+    env_file:
+      - ../../.env
+    depends_on:
+      - redis
+    dns:
+      - 8.8.8.8
+      - 8.8.4.4
+    command: celery -A compete_ai beat -l info

@@ -1,0 +1,59 @@
+services:
+  redis:
+    image: redis:7-alpine
+    ports:
+      - "6379:6379"
+
+  web:
+    build:
+      context: ../../
+      dockerfile: dockerfiles/Dockerfile
+    volumes:
+      - ../../:/app
+    env_file:
+      - ../../.env
+    ports:
+      - "8000:8000"
+    environment:
+      - PORT=8000
+      - REDIS_URL=redis://redis:6379/0
+    depends_on:
+      - redis
+    dns:
+      - 8.8.8.8
+      - 8.8.4.4
+    command: /app/bashfiles/web_start.sh
+
+  worker:
+    build:
+      context: ../../
+      dockerfile: dockerfiles/Dockerfile
+    volumes:
+      - ../../:/app
+    env_file:
+      - ../../.env
+    environment:
+      - REDIS_URL=redis://redis:6379/0
+    depends_on:
+      - redis
+    dns:
+      - 8.8.8.8
+      - 8.8.4.4
+    command: /app/bashfiles/worker_start.sh
+
+  beat:
+    build:
+      context: ../../
+      dockerfile: dockerfiles/Dockerfile
+    volumes:
+      - ../../:/app
+    env_file:
+      - ../../.env
+    environment:
+      - REDIS_URL=redis://redis:6379/0
+    depends_on:
+      - redis
+    dns:
+      - 8.8.8.8
+      - 8.8.4.4
+    command: /app/bashfiles/beat_start.sh

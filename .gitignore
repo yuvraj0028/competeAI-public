@@ -1,0 +1,11 @@
+.venv
+.mypy_cache
+.vscode
+/docs
+.zed
+pyrightconfig.json
+
+# env files (never commit secrets)
+.env
+.env.*
+!.env.example

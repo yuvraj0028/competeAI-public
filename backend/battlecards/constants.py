@@ -1,0 +1,1 @@
+"""Battlecards module constants."""

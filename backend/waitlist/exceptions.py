@@ -1,0 +1,2 @@
+class WaitlistError(Exception):
+    pass
