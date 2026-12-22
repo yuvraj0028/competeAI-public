@@ -5,6 +5,8 @@
   "type": "module",
   "scripts": {
     "postinstall": "node scripts/patch-es-toolkit.mjs",
+    "predev": "node scripts/ensure-rolldown-binding.mjs",
+    "prebuild": "node scripts/ensure-rolldown-binding.mjs",
     "dev": "vite",
     "build": "vite build",
     "lint": "eslint .",

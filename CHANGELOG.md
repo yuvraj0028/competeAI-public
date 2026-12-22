@@ -20,6 +20,7 @@ and this project aims to follow [Semantic Versioning](https://semver.org/spec/v2
 - Web container starts its script via `bash` so host file permissions don't block boot.
 - Added `bootstrap_admin` management command for creating the first org + active admin without Brevo/open registration.
 - Added rule-based signal creation when `GEMINI_API_KEY` is unset so structural diffs show up in the dashboard without AI.
+- Added self-healing check for Vite/Rolldown's optional native binding so fresh `npm run dev` / `npm run build` succeeds despite npm/cli#4828.
 - Core flow documented (register → add URL → Scrape Now → diff) with required vs optional services table.
 
 ## [0.1.0] - TBD
