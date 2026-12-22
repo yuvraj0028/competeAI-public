@@ -107,7 +107,7 @@ Key backend variables:
 | Variable | Default | Description |
 |----------|---------|-------------|
 | `DJANGO_SECRET_KEY` | — | Set to a real random value outside local dev |
-| `DATABASE_URL` | `postgresql://postgres:postgres@db:5432/competeai` | Postgres DSN |
+| `DATABASE_URL` | `postgresql://postgres@db:5432/competeai` | Postgres DSN (local compose uses trust auth on loopback; use real credentials in production) |
 | `REDIS_URL` | `redis://redis:6379/0` | Celery broker |
 | `STORAGE_BACKEND` | `local` | `local` or `appwrite` |
 | `STORAGE_LOCAL_PATH` | `/data/snapshots` | Local snapshot directory (volume-mounted in compose) |

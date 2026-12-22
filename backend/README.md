@@ -178,7 +178,7 @@ Create `.env` in this directory from `.env.example`:
 ```bash
 cp .env.example .env
 ```
-The example works out of the box for local development: local disk snapshot storage (`STORAGE_BACKEND=local`), Postgres + pgvector, Redis, and no API keys. Set `GEMINI_API_KEY` only if you want AI features; set `STORAGE_BACKEND=appwrite` plus `APPWRITE_*` if you want Appwrite storage instead of local disk.
+The example works out of the box for local development: local disk snapshot storage (`STORAGE_BACKEND=local`), Postgres + pgvector (trust auth bound to `127.0.0.1`, local dev only), Redis, and no API keys. Set `GEMINI_API_KEY` only if you want AI features; set `STORAGE_BACKEND=appwrite` plus `APPWRITE_*` if you want Appwrite storage instead of local disk.
 
 ### 2. Boot Cluster
 ```bash

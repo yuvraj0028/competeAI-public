@@ -7,9 +7,10 @@ services:
     environment:
       POSTGRES_DB: competeai
       POSTGRES_USER: postgres
-      POSTGRES_PASSWORD: postgres
+      # Local development only: trust auth on loopback.
+      POSTGRES_HOST_AUTH_METHOD: trust
     ports:
-      - "5432:5432"
+      - "127.0.0.1:5432:5432"
     volumes:
       - postgres_data:/var/lib/postgresql/data
     healthcheck:
@@ -38,7 +39,7 @@ services:
     env_file:
       - ../../.env
     environment:
-      DATABASE_URL: postgresql://postgres:postgres@db:5432/competeai
+      DATABASE_URL: postgresql://postgres@db:5432/competeai
       REDIS_URL: redis://redis:6379/0
       STORAGE_BACKEND: local
       STORAGE_LOCAL_PATH: /data/snapshots
@@ -60,7 +61,7 @@ services:
       - ../../.env
     environment:
       PORT: 8000
-      DATABASE_URL: postgresql://postgres:postgres@db:5432/competeai
+      DATABASE_URL: postgresql://postgres@db:5432/competeai
       REDIS_URL: redis://redis:6379/0
       STORAGE_BACKEND: local
       STORAGE_LOCAL_PATH: /data/snapshots
@@ -91,7 +92,7 @@ services:
     env_file:
       - ../../.env
     environment:
-      DATABASE_URL: postgresql://postgres:postgres@db:5432/competeai
+      DATABASE_URL: postgresql://postgres@db:5432/competeai
       REDIS_URL: redis://redis:6379/0
       STORAGE_BACKEND: local
       STORAGE_LOCAL_PATH: /data/snapshots
@@ -117,7 +118,7 @@ services:
     env_file:
       - ../../.env
     environment:
-      DATABASE_URL: postgresql://postgres:postgres@db:5432/competeai
+      DATABASE_URL: postgresql://postgres@db:5432/competeai
       REDIS_URL: redis://redis:6379/0
       STORAGE_BACKEND: local
       STORAGE_LOCAL_PATH: /data/snapshots
