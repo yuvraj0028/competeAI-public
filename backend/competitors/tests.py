@@ -60,7 +60,7 @@ class CompetitorTests(APITestCase):
         
         self.assertEqual(response.status_code, status.HTTP_200_OK)
         # Should NOT see Org B's competitor
-        self.assertEqual(len(response.data), 0)
+        self.assertEqual(len(response.data["data"]), 0)
         
         # Authenticate as User B
         headers_b = self.get_headers(self.user_b)
@@ -68,7 +68,7 @@ class CompetitorTests(APITestCase):
         
         self.assertEqual(response.status_code, status.HTTP_200_OK)
         # SHOULD see Org B's competitor
-        self.assertEqual(len(response.data), 1)
+        self.assertEqual(len(response.data["data"]), 1)
 
     def test_duplicate_domain_prevention(self):
         """Verify that duplicate domains within the same org are blocked."""

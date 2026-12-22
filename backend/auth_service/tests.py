@@ -1,7 +1,13 @@
+from io import StringIO
+
+from django.core.management import call_command
 from django.urls import reverse
 from rest_framework import status
 from rest_framework.test import APITestCase
-from auth_service.models import User, Organization
+
+from auth_service.models import Organization, User
+from auth_service.serializers import RegisterSerializer
+from auth_service.services.token_service import TokenService
 
 
 class AuthSecurityTests(APITestCase):
@@ -9,96 +15,107 @@ class AuthSecurityTests(APITestCase):
         self.register_url = reverse('auth_service:register')
         self.login_url = reverse('auth_service:login')
         self.refresh_url = reverse('auth_service:token-refresh')
-        self.valid_payload = {
-            "organization_name": "Test Org",
-            "email": "admin@example.com",
-            "password": "Password123!",
-            "password_confirm": "Password123!",
-            "first_name": "Admin",
-            "last_name": "User"
+        self.organization_url = reverse('auth_service:organization')
+        self.email = 'admin@example.com'
+        self.password = 'Password123!'
+        self.organization_name = 'Test Org'
+
+        call_command(
+            'bootstrap_admin',
+            email=self.email,
+            password=self.password,
+            org=self.organization_name,
+            stdout=StringIO(),
+        )
+        self.user = User.objects.get(email=self.email)
+        self.organization = Organization.objects.get(name=self.organization_name)
+
+    def test_open_registration_is_closed(self):
+        """Open signup is disabled on self-hosted installs; use bootstrap_admin."""
+        payload = {
+            'organization_name': 'Another Org',
+            'email': 'new@example.com',
+            'password': self.password,
+            'password_confirm': self.password,
         }
+        response = self.client.post(self.register_url, payload, format='json')
+        self.assertEqual(response.status_code, status.HTTP_403_FORBIDDEN)
+        self.assertFalse(response.data['success'])
 
     def test_password_complexity_failure(self):
-        """Test that passwords without complexity requirements fail validation."""
+        """Passwords without complexity requirements fail serializer validation."""
         invalid_passwords = [
-            "password",        # No uppercase, no digit, no special
-            "PASSWORD123!",    # No lowercase
-            "Password!",       # No digit
-            "Password123",     # No special character
-            "Pass1!",          # Too short (MinimumLengthValidator)
+            'password',        # No uppercase, no digit, no special
+            'PASSWORD123!',    # No lowercase
+            'Password!',       # No digit
+            'Password123',     # No special character
+            'Pass1!',          # Too short (MinimumLengthValidator)
         ]
-
         for pwd in invalid_passwords:
-            payload = self.valid_payload.copy()
-            payload["password"] = pwd
-            payload["password_confirm"] = pwd
-            response = self.client.post(self.register_url, payload, format='json')
-            self.assertEqual(
-                response.status_code,
-                status.HTTP_400_BAD_REQUEST,
-                f"Password '{pwd}' should have failed validation"
+            serializer = RegisterSerializer(data={
+                'organization_name': self.organization_name,
+                'email': 'new@example.com',
+                'password': pwd,
+                'password_confirm': pwd,
+            })
+            self.assertFalse(
+                serializer.is_valid(),
+                f"Password '{pwd}' should have failed validation",
             )
-            self.assertIn("password", response.data)
+            self.assertIn('password', serializer.errors)
 
-    def test_registration_tokens_in_header(self):
-        """Test that access and refresh tokens are in headers upon registration."""
-        response = self.client.post(self.register_url, self.valid_payload, format='json')
-        self.assertEqual(response.status_code, status.HTTP_201_CREATED)
-
-        # Check headers
-        self.assertIn("Authorization", response)
-        self.assertTrue(response["Authorization"].startswith("Bearer "))
-        self.assertIn("X-Refresh-Token", response)
-
-        # Check body
-        self.assertNotIn("tokens", response.data)
-
-    def test_login_tokens_in_header(self):
-        """Test that access and refresh tokens are in headers upon login."""
-        # First register
-        self.client.post(self.register_url, self.valid_payload, format='json')
-
-        # Then login
-        login_payload = {
-            "email": self.valid_payload["email"],
-            "password": self.valid_payload["password"]
-        }
-        response = self.client.post(self.login_url, login_payload, format='json')
+    def test_login_tokens_in_cookies(self):
+        """Login sets HttpOnly JWT cookies and does not leak tokens in headers or body."""
+        response = self.client.post(
+            self.login_url,
+            {'email': self.email, 'password': self.password},
+            format='json',
+        )
         self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertIn('access_token', response.cookies)
+        self.assertIn('refresh_token', response.cookies)
+        self.assertTrue(response.cookies['access_token']['httponly'])
+        self.assertTrue(response.cookies['refresh_token']['httponly'])
+        self.assertNotIn('Authorization', response)
+        self.assertNotIn('X-Refresh-Token', response)
+        self.assertNotIn('tokens', response.data['data'])
 
-        # Check headers
-        self.assertIn("Authorization", response)
-        self.assertIn("X-Refresh-Token", response)
+    def test_login_rejects_invalid_credentials(self):
+        response = self.client.post(
+            self.login_url,
+            {'email': self.email, 'password': 'WrongPassword1!'},
+            format='json',
+        )
+        self.assertEqual(response.status_code, status.HTTP_401_UNAUTHORIZED)
+        self.assertNotIn('access_token', response.cookies)
 
-        # Check body
-        self.assertNotIn("tokens", response.data)
+    def test_token_refresh_from_cookie(self):
+        """TokenRefreshView rotates the access token from the refresh cookie."""
+        tokens = TokenService().generate_tokens(self.user)
+        self.client.cookies['refresh_token'] = tokens['refresh']
 
-    def test_token_refresh_from_header(self):
-        """Test that TokenRefreshView reads from header and returns in header."""
-        # 1. Register to get a refresh token
-        reg_response = self.client.post(self.register_url, self.valid_payload, format='json')
-        refresh_token = reg_response["X-Refresh-Token"]
-
-        # 2. Call refresh endpoint with token in header
-        response = self.client.post(self.refresh_url, {}, headers={"X-Refresh-Token": refresh_token})
+        response = self.client.post(self.refresh_url, {}, format='json')
         self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertIn('access_token', response.cookies)
+        self.assertIn('refresh_token', response.cookies)
+        self.assertNotEqual(response.cookies['access_token'].value, tokens['access'])
 
-        # 3. Check access token in header
-        self.assertIn("Authorization", response)
-        self.assertTrue(response["Authorization"].startswith("Bearer "))
+    def test_token_refresh_requires_cookie(self):
+        response = self.client.post(self.refresh_url, {}, format='json')
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
 
     def test_organization_details_with_jwt_resolution(self):
-        """Test that organization details can be retrieved (verifies middleware JWT resolution)."""
-        # 1. Register to create org and user
-        reg_response = self.client.post(self.register_url, self.valid_payload, format='json')
-        access_token = reg_response["Authorization"]
+        """TenantMiddleware resolves the org from the JWT (header or cookie)."""
+        tokens = TokenService().generate_tokens(self.user)
 
-        # 2. Call organization endpoint with JWT
-        # The middleware should now correctly resolve the org even before DRF auth
-        response = self.client.get(
-            reverse('auth_service:organization'),
-            headers={"Authorization": access_token}
+        by_header = self.client.get(
+            self.organization_url,
+            headers={'Authorization': f"Bearer {tokens['access']}"},
         )
-        
-        self.assertEqual(response.status_code, status.HTTP_200_OK)
-        self.assertEqual(response.data["name"], self.valid_payload["organization_name"])
+        self.assertEqual(by_header.status_code, status.HTTP_200_OK)
+        self.assertEqual(by_header.data['data']['name'], self.organization_name)
+
+        self.client.cookies['access_token'] = tokens['access']
+        by_cookie = self.client.get(self.organization_url)
+        self.assertEqual(by_cookie.status_code, status.HTTP_200_OK)
+        self.assertEqual(by_cookie.data['data']['name'], self.organization_name)

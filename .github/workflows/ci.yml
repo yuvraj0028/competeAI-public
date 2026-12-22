@@ -57,8 +57,7 @@ jobs:
         run: python manage.py makemigrations --check --dry-run
       - name: Apply migrations
         run: python manage.py migrate --noinput
-      - name: Django test suite (known stale tests; non-blocking)
-        continue-on-error: true
+      - name: Django test suite
         run: python manage.py test --noinput
 
   frontend:

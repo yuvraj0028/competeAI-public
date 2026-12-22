@@ -27,6 +27,7 @@ and this project aims to follow [Semantic Versioning](https://semver.org/spec/v2
 ### Security / Maintenance
 - Removed hardcoded local DB credentials from compose and CI (trust auth on loopback for local dev only); pinned all Python dependencies and switched to binary-only CI installs with lifecycle scripts disabled.
 - Refactored signal classification to reduce cognitive complexity.
+- Updated stale auth/competitor tests to match cookie-based JWT auth, closed registration, and wrapped API responses; CI now enforces the full test suite.
 - Core flow documented (register → add URL → Scrape Now → diff) with required vs optional services table.
 
 ## [0.1.0] - TBD

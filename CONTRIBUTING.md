@@ -19,7 +19,7 @@ See the root `README.md` and:
 - Keep changes scoped and consistent with existing code style.
 - If you change behavior, update docs/examples when relevant.
 - Avoid committing secrets, local DB dumps, or generated artifacts.
-- CI runs Django checks, migration drift check, and `npm run build`. The Django test suite is currently non-blocking because a handful of tests still assert the old closed-registration SaaS behavior; fixing those is a great first contribution.
+- CI runs Django checks, migration drift check, Django tests, and `npm run build`. All checks are blocking; please add or update tests for behavior changes.
 
 ## Reporting issues
 
