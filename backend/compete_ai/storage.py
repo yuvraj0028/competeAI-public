@@ -1,12 +1,13 @@
 """
-Appwrite storage client — centralized file storage service.
+Snapshot storage backends — centralized file storage service.
 
-Wraps the Appwrite Python SDK to provide a clean interface for
-uploading, downloading, and deleting HTML snapshot files.
-All other services use this client instead of direct SDK calls.
+Provides a common interface for uploading/downloading/deleting raw HTML
+snapshot files. Local disk is the default so the core monitoring loop works
+out of the box with no external cloud account; Appwrite is opt-in.
 """
 
 import uuid
+from pathlib import Path
 
 from django.conf import settings
 
@@ -15,9 +16,71 @@ from compete_ai.exceptions import AppwriteStorageError
 
 logger = get_logger(__name__)
 
+# Backwards-compatible alias for existing imports.
+StorageBackendError = AppwriteStorageError
+
+
+class LocalDiskStorageClient:
+    """Store snapshot HTML files on the local filesystem."""
+
+    def __init__(self, root: str | Path | None = None):
+        self.root = Path(root or settings.STORAGE_LOCAL_PATH).resolve()
+        self.root.mkdir(parents=True, exist_ok=True)
+
+    def _resolve_key(self, file_id: str) -> Path:
+        """Resolve a stored key safely inside the storage root."""
+        target = (self.root / file_id).resolve()
+        if not target.is_relative_to(self.root):
+            raise AppwriteStorageError("Invalid snapshot file key")
+        return target
+
+    def upload_html(
+        self,
+        content: str,
+        org_id: int,
+        competitor_id: int,
+        url_id: int,
+    ) -> str:
+        """Write HTML to disk and return the relative key stored in PageSnapshot.s3_key."""
+        relative = Path(
+            f"org{org_id}/comp{competitor_id}/url{url_id}/{uuid.uuid4().hex}.html"
+        )
+        target = self._resolve_key(str(relative))
+        try:
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_text(content, encoding="utf-8")
+            return relative.as_posix()
+        except OSError as exc:
+            logger.error(
+                "Local snapshot write failed",
+                extra={"error": str(exc), "url_id": url_id},
+            )
+            raise AppwriteStorageError(f"Local upload failed: {exc}") from exc
+
+    def download_html(self, file_id: str) -> str:
+        """Read HTML back from disk."""
+        target = self._resolve_key(file_id)
+        try:
+            return target.read_text(encoding="utf-8")
+        except OSError as exc:
+            raise AppwriteStorageError(f"Local download failed: {exc}") from exc
+
+    def delete_file(self, file_id: str) -> None:
+        """Delete a snapshot file from disk."""
+        target = self._resolve_key(file_id)
+        try:
+            target.unlink(missing_ok=True)
+        except OSError as exc:
+            logger.warning(
+                "Local snapshot delete failed",
+                extra={"error": str(exc), "file_id": file_id},
+            )
+            raise AppwriteStorageError(f"Local delete failed: {exc}") from exc
+
+
 class AppwriteStorageClient:
     """
-    Thin wrapper around the Appwrite Storage SDK.
+    Appwrite Storage client (optional backend).
 
     Lazily initializes the Appwrite client on first use so that
     import-time failures don't break the Django app if the SDK
@@ -44,15 +107,15 @@ class AppwriteStorageClient:
             self._client = client
             self._storage = Storage(client)
             return self._storage
-        except ImportError:
+        except ImportError as exc:
             raise AppwriteStorageError(
                 "appwrite package is not installed. "
                 "Run: pip install appwrite"
-            )
-        except Exception as e:
+            ) from exc
+        except Exception as exc:
             raise AppwriteStorageError(
-                f"Failed to initialize Appwrite client: {e}"
-            )
+                f"Failed to initialize Appwrite client: {exc}"
+            ) from exc
 
     def upload_html(
         self,
@@ -64,16 +127,8 @@ class AppwriteStorageClient:
         """
         Upload an HTML snapshot to Appwrite Storage.
 
-        Args:
-            content: Raw HTML string.
-            org_id: Organization ID (used in file path).
-            competitor_id: Competitor ID.
-            url_id: MonitoredURL ID.
-
         Returns:
-            The Appwrite file ID, which is stored in PageSnapshot.s3_key
-            (field retained for backward compatibility, now holds the
-            Appwrite file ID).
+            The Appwrite file ID, stored in PageSnapshot.s3_key.
         """
         from appwrite.input_file import InputFile
         from appwrite.id import ID
@@ -100,62 +155,54 @@ class AppwriteStorageClient:
                 },
             )
             return result["$id"]
-        except Exception as e:
+        except Exception as exc:
             logger.error(
                 "Appwrite upload failed",
-                extra={"error": str(e), "org_id": org_id},
+                extra={"error": str(exc), "org_id": org_id},
             )
-            raise AppwriteStorageError(f"Upload failed: {e}")
+            raise AppwriteStorageError(f"Upload failed: {exc}") from exc
 
     def download_html(self, file_id: str) -> str:
-        """
-        Download an HTML file from Appwrite Storage.
-
-        Args:
-            file_id: The Appwrite file ID.
-
-        Returns:
-            The raw HTML content as a string.
-        """
+        """Download an HTML file from Appwrite Storage."""
         storage = self._get_storage()
         try:
             result = storage.get_file_download(
                 bucket_id=settings.APPWRITE_BUCKET_ID,
                 file_id=file_id,
             )
-            # SDK returns bytes
             if isinstance(result, bytes):
                 return result.decode("utf-8")
             return str(result)
-        except Exception as e:
-            logger.error(
-                "Appwrite download failed",
-                extra={"file_id": file_id, "error": str(e)},
-            )
-            raise AppwriteStorageError(f"Download failed: {e}")
+        except Exception as exc:
+            raise AppwriteStorageError(f"Download failed: {exc}") from exc
 
     def delete_file(self, file_id: str) -> None:
-        """
-        Delete a file from Appwrite Storage.
-
-        Args:
-            file_id: The Appwrite file ID.
-        """
+        """Delete a file from Appwrite Storage."""
         storage = self._get_storage()
         try:
             storage.delete_file(
                 bucket_id=settings.APPWRITE_BUCKET_ID,
                 file_id=file_id,
             )
-            logger.info("File deleted from Appwrite", extra={"file_id": file_id})
-        except Exception as e:
+        except Exception as exc:
             logger.warning(
                 "Appwrite delete failed",
-                extra={"file_id": file_id, "error": str(e)},
+                extra={"error": str(exc), "file_id": file_id},
             )
-            raise AppwriteStorageError(f"Delete failed: {e}")
+            raise AppwriteStorageError(f"Delete failed: {exc}") from exc
+
+
+def get_storage_client():
+    """Return the configured snapshot storage backend (local by default)."""
+    backend = getattr(settings, "STORAGE_BACKEND", "local").lower()
+    if backend == "appwrite":
+        return AppwriteStorageClient()
+    if backend in ("local", "disk", "filesystem"):
+        return LocalDiskStorageClient()
+    raise AppwriteStorageError(f"Unknown STORAGE_BACKEND: {backend}")
 
 
 # ── Module-level singleton ───────────────────────────────────────────
-# Use this in services to avoid creating multiple clients.
-appwrite_storage = AppwriteStorageClient()
+storage = get_storage_client()
+# Kept for backwards compatibility with existing imports.
+appwrite_storage = storage

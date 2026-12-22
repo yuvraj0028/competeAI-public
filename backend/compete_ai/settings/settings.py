@@ -75,11 +75,18 @@ INSTALLED_APPS = [
 ]
 
 CORS_ALLOW_ALL_ORIGINS = False
-CORS_ALLOWED_ORIGINS = [
-    "https://compete-ai-zeta.vercel.app",
-    "http://localhost:5173",
-    "http://localhost:3000",
-]
+CORS_ALLOWED_ORIGINS_ENV = os.environ.get("CORS_ALLOWED_ORIGINS", "")
+if CORS_ALLOWED_ORIGINS_ENV:
+    CORS_ALLOWED_ORIGINS = [
+        origin.strip()
+        for origin in CORS_ALLOWED_ORIGINS_ENV.split(",")
+        if origin.strip()
+    ]
+else:
+    CORS_ALLOWED_ORIGINS = [
+        "http://localhost:5173",
+        "http://localhost:3000",
+    ]
 
 if not DEBUG:
     SECURE_SSL_REDIRECT = True
@@ -200,7 +207,16 @@ if DEBUG:
         ]
 
 
-# ─── Appwrite ────────────────────────────────────────────────────────
+# ─── Snapshot Storage ────────────────────────────────────────────────
+# Local disk by default so self-hosting needs no external cloud account.
+# Set STORAGE_BACKEND=appwrite (plus APPWRITE_* vars) to opt into Appwrite.
+
+STORAGE_BACKEND = os.environ.get("STORAGE_BACKEND", "local").lower()
+STORAGE_LOCAL_PATH = os.environ.get(
+    "STORAGE_LOCAL_PATH", str(BASE_DIR / "snapshot_storage")
+)
+
+# ─── Appwrite (optional storage backend) ─────────────────────────────
 
 APPWRITE_ENDPOINT = os.environ.get(
     "APPWRITE_ENDPOINT", "https://cloud.appwrite.io/v1"
@@ -313,14 +329,27 @@ CELERY_TASK_ROUTES = {
 }
 
 from celery.schedules import crontab
+
+# Configurable monitoring cadence. Default: 360 hours (15 days), matching
+# the hosted defaults. For fast local feedback set SCRAPE_INTERVAL_HOURS=1.
+SCRAPE_INTERVAL_HOURS = max(1, int(os.environ.get("SCRAPE_INTERVAL_HOURS", "360")))
+AD_SCRAPE_INTERVAL_DAYS = max(1, int(os.environ.get("AD_SCRAPE_INTERVAL_DAYS", "20")))
+
+if SCRAPE_INTERVAL_HOURS <= 23:
+    _scrape_schedule = crontab(minute=0, hour=f"*/{SCRAPE_INTERVAL_HOURS}")
+else:
+    _scrape_schedule = crontab(
+        minute=0, hour=0, day_of_month=f"*/{max(1, SCRAPE_INTERVAL_HOURS // 24)}"
+    )
+
 CELERY_BEAT_SCHEDULE = {
     'dispatch-ad-scraping': {
         'task': 'ads.tasks.dispatch_ad_scraping_batch',
-        'schedule': crontab(minute=0, hour=0, day_of_month='*/20'),  # Every 20 days
+        'schedule': crontab(minute=0, hour=0, day_of_month=f'*/{AD_SCRAPE_INTERVAL_DAYS}'),
     },
     'dispatch-scraping-batch': {
         'task': 'scraping.tasks.dispatch_scraping_batch',
-        'schedule': crontab(minute=0, hour=0, day_of_month='*/15'),  # Every 15 days
+        'schedule': _scrape_schedule,
     },
     'reset-monthly-budgets': {
         'task': 'auth_service.tasks.reset_monthly_budgets',

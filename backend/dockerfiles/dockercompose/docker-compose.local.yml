@@ -1,8 +1,53 @@
+# Local development stack. Uses fixed local dev credentials for Postgres
+# (postgres/postgres/competeai) and local disk snapshot storage; no cloud
+# accounts required for the core monitoring loop.
 services:
+  db:
+    image: pgvector/pgvector:pg16
+    environment:
+      POSTGRES_DB: competeai
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d competeai"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+
   redis:
     image: redis:7-alpine
     ports:
       - "6379:6379"
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+
+  migrate:
+    build:
+      context: ../../
+      dockerfile: dockerfiles/Dockerfile
+    volumes:
+      - ../../:/app
+      - snapshot_data:/app/snapshots
+    env_file:
+      - ../../.env
+    environment:
+      DATABASE_URL: postgresql://postgres:postgres@db:5432/competeai
+      REDIS_URL: redis://redis:6379/0
+      STORAGE_BACKEND: local
+      STORAGE_LOCAL_PATH: /app/snapshots
+    depends_on:
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    command: python manage.py migrate --noinput
 
   web:
     build:
@@ -10,19 +55,31 @@ services:
       dockerfile: dockerfiles/Dockerfile
     volumes:
       - ../../:/app
+      - snapshot_data:/app/snapshots
     env_file:
       - ../../.env
+    environment:
+      PORT: 8000
+      DATABASE_URL: postgresql://postgres:postgres@db:5432/competeai
+      REDIS_URL: redis://redis:6379/0
+      STORAGE_BACKEND: local
+      STORAGE_LOCAL_PATH: /app/snapshots
+    depends_on:
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
     ports:
       - "8000:8000"
-    environment:
-      - PORT=8000
-      - REDIS_URL=redis://redis:6379/0
-    depends_on:
-      - redis
-    dns:
-      - 8.8.8.8
-      - 8.8.4.4
     command: /app/bashfiles/web_start.sh
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/', timeout=3)"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 20s
 
   worker:
     build:
@@ -30,16 +87,25 @@ services:
       dockerfile: dockerfiles/Dockerfile
     volumes:
       - ../../:/app
+      - snapshot_data:/app/snapshots
     env_file:
       - ../../.env
     environment:
-      - REDIS_URL=redis://redis:6379/0
+      DATABASE_URL: postgresql://postgres:postgres@db:5432/competeai
+      REDIS_URL: redis://redis:6379/0
+      STORAGE_BACKEND: local
+      STORAGE_LOCAL_PATH: /app/snapshots
     depends_on:
-      - redis
-    dns:
-      - 8.8.8.8
-      - 8.8.4.4
-    command: /app/bashfiles/worker_start.sh
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
+    command: >-
+      celery -A compete_ai worker -l info --pool=solo
+      -Q scraping,detection,ai_classify,ai_battlecard,notify,orchestration,maintenance,scrape_dynamic,default
+      --max-tasks-per-child=1 --without-gossip --without-mingle --without-heartbeat
 
   beat:
     build:
@@ -47,13 +113,23 @@ services:
       dockerfile: dockerfiles/Dockerfile
     volumes:
       - ../../:/app
+      - snapshot_data:/app/snapshots
     env_file:
       - ../../.env
     environment:
-      - REDIS_URL=redis://redis:6379/0
+      DATABASE_URL: postgresql://postgres:postgres@db:5432/competeai
+      REDIS_URL: redis://redis:6379/0
+      STORAGE_BACKEND: local
+      STORAGE_LOCAL_PATH: /app/snapshots
     depends_on:
-      - redis
-    dns:
-      - 8.8.8.8
-      - 8.8.4.4
-    command: /app/bashfiles/beat_start.sh
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
+    command: celery -A compete_ai beat -l info --scheduler django_celery_beat.schedulers:DatabaseScheduler
+
+volumes:
+  postgres_data:
+  snapshot_data:

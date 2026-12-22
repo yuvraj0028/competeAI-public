@@ -1,10 +1,11 @@
 """
-Snapshot service — content hashing, deduplication, and Appwrite storage.
+Snapshot service — content hashing, deduplication, and snapshot storage.
 
 Implements the snapshot storage pipeline:
   1. Normalize and hash HTML content (SHA-256).
   2. Compare with the latest snapshot for dedup.
-  3. Upload to Appwrite and store full snapshot, or create lightweight ScrapeCheck.
+  3. Upload to the configured storage backend and store full snapshot,
+     or create a lightweight ScrapeCheck.
   4. Extract structured metadata from the HTML.
 """
 
@@ -12,7 +13,7 @@ import hashlib
 import re
 
 from auth_service.logger import get_logger
-from compete_ai.storage import appwrite_storage, AppwriteStorageError
+from compete_ai.storage import storage, AppwriteStorageError
 from scraping.models import MonitoredURL
 from snapshots.models import PageSnapshot, ScrapeCheck
 from snapshots.hasher import ContentHasher
@@ -23,7 +24,7 @@ logger = get_logger(__name__)
 class SnapshotService:
     """
     Handles snapshot creation with content-aware deduplication
-    and Appwrite file storage.
+    and configured file storage.
     """
 
     # ── public API ───────────────────────────────────────────────────
@@ -39,8 +40,8 @@ class SnapshotService:
         """
         Store a scrape result, deduplicating against the latest snapshot.
 
-        If the content is new, the raw HTML is uploaded to Appwrite
-        Storage and the returned file ID is stored in PageSnapshot.
+        If the content is new, the raw HTML is uploaded to the configured
+        storage backend and the returned file key is stored in PageSnapshot.
 
         Returns:
             (snapshot, is_new): The snapshot object and whether it's new.
@@ -68,10 +69,10 @@ class SnapshotService:
             )
             return latest, False
 
-        # ── upload to Appwrite ───────────────────────────────────────
+        # ── upload to storage backend ────────────────────────────────
         file_id = ""
         try:
-            file_id = appwrite_storage.upload_html(
+            file_id = storage.upload_html(
                 content=raw_html,
                 org_id=monitored_url.organization_id,
                 competitor_id=monitored_url.competitor_id,
@@ -79,7 +80,7 @@ class SnapshotService:
             )
         except AppwriteStorageError:
             logger.warning(
-                "Appwrite upload failed — storing snapshot without file",
+                "Snapshot file upload failed — storing snapshot without file",
                 extra={"url_id": monitored_url.pk},
             )
 
@@ -91,7 +92,7 @@ class SnapshotService:
             competitor_id=monitored_url.competitor_id,
             monitored_url=monitored_url,
             content_hash=content_hash,
-            s3_key=file_id,  # now stores the Appwrite file ID
+            s3_key=file_id,  # storage backend file ID / relative key
             extracted_data=extracted,
             http_status=http_status,
             response_time_ms=response_time_ms,

@@ -8,3 +8,4 @@ architecture_docs/
 __pycache__/
 .coverage
 /staticfiles
+/snapshot_storage/

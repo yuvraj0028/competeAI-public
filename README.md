@@ -1,82 +1,112 @@
 # CompeteAI
 
-Open-source competitive intelligence toolkit: monitor competitor websites and (optionally) ad signals, keep snapshots, detect changes, and generate summaries/battlecards with your own AI provider.
+Open-source competitive intelligence toolkit: monitor competitor websites, keep snapshots, detect changes, and optionally generate AI summaries/battlecards with your own keys. Self-hosted, with no cloud account required for the core loop.
 
 > Status: early open-source release (v0.1.0 direction). Expect rough edges. Read **Limitations** before relying on it.
 
 ## What this is (and is not)
 
 **CompeteAI helps you:**
-- Track competitor URLs and store page snapshots over time
-- Detect meaningful changes between snapshots
+- Track competitor URLs and store raw page snapshots over time
+- Deduplicate unchanged pages by content hash and record meaningful diffs with timestamps
 - Use optional AI (bring your own API keys) to generate summaries, signals, and battlecards
 - Explore a web dashboard + API for your own workspace/org data
 
 **CompeteAI is not:**
-- A guaranteed “full market research autopilot”
+- A guaranteed "full market research autopilot"
 - A replacement for legal/compliance review of scraping targets
 - A hosted SaaS in this repository (self-hosting focused)
 
-## Key capabilities (high level)
+## Core flow (day one, no AI key required)
 
-- Website monitoring + snapshots + change detection
-- Optional AI analysis (Gemini by default in current codebase) via **your** credentials
-- Background jobs via Celery + Redis
-- Web UI (React/Vite) + Django API
+1. **Register** a user + organization at `http://localhost:5173` (or `POST /api/v1/auth/register/`).
+2. **Add a competitor** and a **monitored URL** (Competitors → pick one → Add URL).
+3. **Click "Scrape Now"** on the URL, or call `POST /api/v1/competitors/<competitor_pk>/urls/<url_pk>/scrape/`.
+   The Celery worker collects the page with Playwright, hashes it, stores the HTML snapshot locally, and runs change detection against the previous snapshot.
+4. **See the change**: change events (`GET /api/v1/signals/` and the dashboard) show severity, affected sections, and a timestamped diff. Repeat after editing the target page (or point at two different URLs) to see a second snapshot and diff.
+5. **Optional AI layer**: set `GEMINI_API_KEY` to enable signal classification, summaries, and battlecards. Everything above works without it.
 
-See `backend/README.md` and `frontend/README.md` for deeper technical details.
+Scheduled re-checks run via Celery Beat; the interval is configurable with `SCRAPE_INTERVAL_HOURS` (default 360h / 15 days, set `24` or `1` for fast local feedback). "Scrape Now" always works on demand.
 
 ## Quick start (local, Docker)
 
 ### Prerequisites
 
-- Docker Desktop (with Compose)
+- Docker with Compose
 - Node.js 18+ (for the frontend dev server)
 
-### 1) Clone
+### 1) Clone & configure backend env
 
 ```bash
-git clone <your-fork-or-repo-url>
-cd competeAI
-```
-
-### 2) Backend env
-
-Create `backend/.env` from `backend/.env.example` and fill real values (Postgres/Redis/Appwrite/Gemini/Brevo as needed for the features you use).
-
-Minimum for a basic API bring-up typically includes: `DJANGO_SECRET_KEY`, `DATABASE_URL`, `REDIS_URL`. Many features require additional services/keys (see `backend/.env.example` and backend README).
-
-### 3) Start backend (Docker Compose)
-
-From the repo root:
-
-```bash
-cd backend
-docker-compose --file dockerfiles/dockercompose/docker-compose.local.yml up --build
-```
-
-This starts Postgres? (depends on your compose file), Redis, Django API, Celery worker, and Celery beat (see `backend/dockerfiles/dockercompose/docker-compose.local.yml`).
-
-### 4) Start frontend
-
-```bash
-cd frontend
+git clone https://github.com/yuvraj0028/competeAI-public.git
+cd competeAI-public/backend
 cp .env.example .env
-# edit VITE_API_BASE_URL if needed (default: http://localhost:8000/api/v1)
+```
+
+The example env works as-is for local development (local disk storage, local Postgres + Redis, no API keys required).
+
+### 2) Start backend services
+
+```bash
+docker compose --file dockerfiles/dockercompose/docker-compose.local.yml up --build
+```
+
+This starts:
+- `db` — PostgreSQL 16 with the `pgvector` extension (`pgvector/pgvector:pg16`)
+- `redis` — Celery broker / cache
+- `migrate` — runs Django migrations once before the app starts
+- `web` — Django API on port `8000` (healthchecked)
+- `worker` — Celery worker (Playwright scraping + change detection)
+- `beat` — Celery Beat scheduler
+
+Snapshots are written to the `snapshot_data` volume at `/app/snapshots`. Postgres data lives in `postgres_data`.
+
+### 3) Start frontend
+
+```bash
+cd ../frontend
+cp .env.example .env
 npm install
 npm run dev
 ```
 
-### 5) Open
+### 4) Open
 
-- Frontend: `http://localhost:5173`
-- API: `http://localhost:8000/api/v1/` (paths vary by app)
-- Django admin: `http://localhost:8000/sys-admin-panel/` (if enabled)
+| Service | URL |
+|---------|-----|
+| Frontend | `http://localhost:5173` |
+| Backend API | `http://localhost:8000/api/v1/` |
+| Django admin | `http://localhost:8000/sys-admin-panel/` |
+
+## Services: required vs optional
+
+| Service | Required for core loop? | Local default | Notes |
+|---------|------------------------|---------------|-------|
+| PostgreSQL + `pgvector` | Yes | `pgvector/pgvector:pg16` in compose | Needed by Django models and chat vector fields |
+| Redis | Yes | `redis:7-alpine` in compose | Celery broker + cache |
+| Snapshot storage | Yes | Local disk (`STORAGE_BACKEND=local`) | Can opt into `STORAGE_BACKEND=appwrite` with `APPWRITE_*` keys |
+| Google Gemini | No | Unset | Only for AI classification, summaries, battlecards, chat (BYO key) |
+| Brevo | No | Unset | Only for email notifications/digests |
+| Slack | No | Unset | Optional `SLACK_*` OAuth credentials |
 
 ## Configuration
 
-- Backend env vars: `backend/.env.example`
-- Frontend env vars: `frontend/.env.example`
+- Backend: `backend/.env.example`
+- Frontend: `frontend/.env.example`
+
+Key backend variables:
+
+| Variable | Default | Description |
+|----------|---------|-------------|
+| `DJANGO_SECRET_KEY` | — | Set to a real random value outside local dev |
+| `DATABASE_URL` | `postgresql://postgres:postgres@db:5432/competeai` | Postgres DSN |
+| `REDIS_URL` | `redis://redis:6379/0` | Celery broker |
+| `STORAGE_BACKEND` | `local` | `local` or `appwrite` |
+| `STORAGE_LOCAL_PATH` | `/app/snapshots` | Local snapshot directory (volume-mounted in compose) |
+| `SCRAPE_INTERVAL_HOURS` | `24` in `.env.example` (360 in settings) | Scheduled re-check interval |
+| `AD_SCRAPE_INTERVAL_DAYS` | `20` | Scheduled Meta Ad Library interval |
+| `GEMINI_API_KEY` | empty | Optional BYO key for AI features |
+| `APPWRITE_*`, `BREVO_API_KEY`, `SLACK_*` | empty | Optional integrations |
 
 **Security notes:**
 - Never commit `.env` files or real API keys.
@@ -85,9 +115,9 @@ npm run dev
 ## Limitations (read this)
 
 - This codebase evolved from a SaaS product; some modules/features may be incomplete, experimental, or require third-party accounts.
-- Scraping competitor sites may violate those sites’ terms or local laws—**you are responsible** for compliance.
+- Scraping competitor sites may violate those sites' terms or local laws—**you are responsible** for compliance.
 - AI features depend on external providers and can incur cost; use budgets/limits and your own keys.
-- No production “one-click” hosted offering is provided in this repo today.
+- Demo GIF/screenshots are being prepared; for now the core flow above is the fastest way to see a real diff.
 
 ## Repository layout
 
@@ -104,7 +134,7 @@ npm run dev
 
 ## Contributing
 
-See [CONTRIBUTING.md](./CONTRIBUTING.md).
+See [CONTRIBUTING.md](./CONTRIBUTING.md). Bug reports and PRs are welcome.
 
 ## Security
 

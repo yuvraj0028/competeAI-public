@@ -11,6 +11,7 @@ class Migration(migrations.Migration):
 
     dependencies = [
         ('auth_service', '0004_organization_ai_budget_monthly_and_more'),
+        ('chat', '0000_enable_pgvector'),
     ]
 
     operations = [

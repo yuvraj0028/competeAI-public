@@ -52,16 +52,21 @@ All budget logic in `ai_service/services/budget_service.py`.
 - **Reactivation**: PATCH endpoints restore soft-deleted records. Re-adding a domain reactivates the existing record.
 - **Inactive Filtering**: All list endpoints accept `?include_inactive=true`.
 
-### Fixed Monitoring Schedules
+### Monitoring Schedules
 
 | Target | Interval | Celery Beat Task |
 |--------|----------|-----------------|
-| Website URLs | 15 days | `dispatch_scraping_batch` |
-| Meta Ad Library | 20 days | `dispatch_ad_scraping_batch` |
+| Website URLs | `SCRAPE_INTERVAL_HOURS` (default 360h / 15 days) | `dispatch_scraping_batch` |
+| Meta Ad Library | `AD_SCRAPE_INTERVAL_DAYS` (default 20 days) | `dispatch_ad_scraping_batch` |
 | Adaptive frequency | Daily (midnight UTC) | `update_adaptive_frequencies` |
 | Budget reset | 1st of month | `reset_monthly_budgets` |
 
-The `monitoring_frequency_hours` field is read-only in serializers.
+The `monitoring_frequency_hours` field is read-only in serializers. For immediate feedback without waiting for a schedule, use "Scrape Now" or `POST /api/v1/competitors/<competitor_pk>/urls/<url_pk>/scrape/`.
+
+### Snapshot Storage
+`compete_ai/storage.py` provides `upload_html`, `download_html`, and `delete_file` behind `STORAGE_BACKEND`:
+- `local` (default): writes raw HTML under `STORAGE_LOCAL_PATH` (volume-mounted in local compose).
+- `appwrite`: uses Appwrite Storage with `APPWRITE_PROJECT_ID`, `APPWRITE_API_KEY`, `APPWRITE_BUCKET_ID`.
 
 ### Self-Healing Pipeline
 Scrape -> detect -> classify pipeline composed of 3 independent async stages. Failed AI classifications are retried on the next scrape cycle, preventing permanent pipeline stalls.
@@ -169,34 +174,23 @@ Signal classification and battlecard generation use `Organization.context_data` 
 ## Local Development
 
 ### 1. Environment Configuration
-Create `.env` in this directory (use `backend/.env.example` as a template):
-```env
-DJANGO_SECRET_KEY=replace-with-a-long-random-secret
-DATABASE_URL=postgresql://postgres:postgres@db:5432/competeai
-REDIS_URL=redis://redis:6379/0
-DJANGO_DEBUG=True
-DJANGO_ALLOWED_HOSTS=*
-GEMINI_API_KEY=your-gemini-api-key
-GEMINI_MODEL=gemini-2.0-flash
-GEMINI_RPM=15
-DEFAULT_FROM_EMAIL=you@example.com
-BREVO_API_KEY=your-brevo-api-key
-APPWRITE_ENDPOINT=https://cloud.appwrite.io/v1
-APPWRITE_PROJECT_ID=your_appwrite_project_id
-APPWRITE_API_KEY=your_appwrite_api_key
-APPWRITE_BUCKET_ID=your_appwrite_bucket_id
+Create `.env` in this directory from `.env.example`:
+```bash
+cp .env.example .env
 ```
+The example works out of the box for local development: local disk snapshot storage (`STORAGE_BACKEND=local`), Postgres + pgvector, Redis, and no API keys. Set `GEMINI_API_KEY` only if you want AI features; set `STORAGE_BACKEND=appwrite` plus `APPWRITE_*` if you want Appwrite storage instead of local disk.
 
 ### 2. Boot Cluster
 ```bash
-docker-compose --file dockerfiles/dockercompose/docker-compose.local.yml up --build
+docker compose --file dockerfiles/dockercompose/docker-compose.local.yml up --build
 ```
 
-Starts PostgreSQL, Redis, web server (port 8000), Celery worker, and applies migrations.
+Starts Postgres with pgvector (`pgvector/pgvector:pg16`), Redis, a one-shot `migrate` service (including `CREATE EXTENSION IF NOT EXISTS vector`), web server (port 8000, healthchecked), Celery worker, and Celery Beat. Snapshots persist in the `snapshot_data` volume.
 
 ### 3. Access
 - API: `http://localhost:8000/api/v1/`
 - Admin: `http://localhost:8000/sys-admin-panel/`
+- Trigger an immediate scrape: `POST /api/v1/competitors/<competitor_pk>/urls/<url_pk>/scrape/` (also available as "Scrape Now" in the UI)
 
 ## Adding Scraping Targets
 

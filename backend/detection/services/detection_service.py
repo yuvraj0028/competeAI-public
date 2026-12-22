@@ -7,7 +7,7 @@ AI semantic diff (Gemini) is a future extension; a placeholder is left
 in the pipeline for when the AI module is implemented.
 """
 from auth_service.logger import get_logger
-from compete_ai.storage import appwrite_storage, AppwriteStorageError
+from compete_ai.storage import storage, AppwriteStorageError
 from detection.models import ChangeEvent
 from detection.services.differ import StructuralDiffer
 from snapshots.models import PageSnapshot
@@ -156,17 +156,17 @@ class DetectionService:
     @staticmethod
     def _get_html_content(snapshot: PageSnapshot) -> str:
         """
-        Retrieve raw HTML for a snapshot from Appwrite Storage.
+        Retrieve raw HTML for a snapshot from the configured storage backend.
         Falls back to reconstructed HTML from extracted_data
-        if the file ID is missing or download fails.
+        if the file key is missing or download fails.
         """
-        file_id = snapshot.s3_key  # now stores Appwrite file ID
+        file_id = snapshot.s3_key
         if file_id:
             try:
-                return appwrite_storage.download_html(file_id)
+                return storage.download_html(file_id)
             except AppwriteStorageError:
                 logger.warning(
-                    "Appwrite download failed — using extracted_data fallback",
+                    "Snapshot download failed — using extracted_data fallback",
                     extra={"snapshot_id": snapshot.pk, "file_id": file_id},
                 )
         # Fallback: reconstruct from extracted_data
