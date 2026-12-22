@@ -15,6 +15,11 @@ and this project aims to follow [Semantic Versioning](https://semver.org/spec/v2
 
 ### Fixed
 - `chat` migration now enables the `vector` extension before creating vector columns/indexes.
+- Removed obsolete `pg_partman` partitioning migration that blocked fresh installs.
+- Snapshot volume moved to `/data/snapshots` so it no longer shadows the Django `snapshots/` app.
+- Web container starts its script via `bash` so host file permissions don't block boot.
+- Added `bootstrap_admin` management command for creating the first org + active admin without Brevo/open registration.
+- Added rule-based signal creation when `GEMINI_API_KEY` is unset so structural diffs show up in the dashboard without AI.
 - Core flow documented (register → add URL → Scrape Now → diff) with required vs optional services table.
 
 ## [0.1.0] - TBD

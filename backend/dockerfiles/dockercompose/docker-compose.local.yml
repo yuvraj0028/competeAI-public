@@ -34,14 +34,14 @@ services:
       dockerfile: dockerfiles/Dockerfile
     volumes:
       - ../../:/app
-      - snapshot_data:/app/snapshots
+      - snapshot_data:/data/snapshots
     env_file:
       - ../../.env
     environment:
       DATABASE_URL: postgresql://postgres:postgres@db:5432/competeai
       REDIS_URL: redis://redis:6379/0
       STORAGE_BACKEND: local
-      STORAGE_LOCAL_PATH: /app/snapshots
+      STORAGE_LOCAL_PATH: /data/snapshots
     depends_on:
       db:
         condition: service_healthy
@@ -55,7 +55,7 @@ services:
       dockerfile: dockerfiles/Dockerfile
     volumes:
       - ../../:/app
-      - snapshot_data:/app/snapshots
+      - snapshot_data:/data/snapshots
     env_file:
       - ../../.env
     environment:
@@ -63,7 +63,7 @@ services:
       DATABASE_URL: postgresql://postgres:postgres@db:5432/competeai
       REDIS_URL: redis://redis:6379/0
       STORAGE_BACKEND: local
-      STORAGE_LOCAL_PATH: /app/snapshots
+      STORAGE_LOCAL_PATH: /data/snapshots
     depends_on:
       db:
         condition: service_healthy
@@ -73,7 +73,7 @@ services:
         condition: service_completed_successfully
     ports:
       - "8000:8000"
-    command: /app/bashfiles/web_start.sh
+    command: bash /app/bashfiles/web_start.sh
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/', timeout=3)"]
       interval: 10s
@@ -87,14 +87,14 @@ services:
       dockerfile: dockerfiles/Dockerfile
     volumes:
       - ../../:/app
-      - snapshot_data:/app/snapshots
+      - snapshot_data:/data/snapshots
     env_file:
       - ../../.env
     environment:
       DATABASE_URL: postgresql://postgres:postgres@db:5432/competeai
       REDIS_URL: redis://redis:6379/0
       STORAGE_BACKEND: local
-      STORAGE_LOCAL_PATH: /app/snapshots
+      STORAGE_LOCAL_PATH: /data/snapshots
     depends_on:
       db:
         condition: service_healthy
@@ -113,14 +113,14 @@ services:
       dockerfile: dockerfiles/Dockerfile
     volumes:
       - ../../:/app
-      - snapshot_data:/app/snapshots
+      - snapshot_data:/data/snapshots
     env_file:
       - ../../.env
     environment:
       DATABASE_URL: postgresql://postgres:postgres@db:5432/competeai
       REDIS_URL: redis://redis:6379/0
       STORAGE_BACKEND: local
-      STORAGE_LOCAL_PATH: /app/snapshots
+      STORAGE_LOCAL_PATH: /data/snapshots
     depends_on:
       db:
         condition: service_healthy

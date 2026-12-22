@@ -65,7 +65,7 @@ The `monitoring_frequency_hours` field is read-only in serializers. For immediat
 
 ### Snapshot Storage
 `compete_ai/storage.py` provides `upload_html`, `download_html`, and `delete_file` behind `STORAGE_BACKEND`:
-- `local` (default): writes raw HTML under `STORAGE_LOCAL_PATH` (volume-mounted in local compose).
+- `local` (default): writes raw HTML under `STORAGE_LOCAL_PATH` (`/data/snapshots`, volume-mounted in local compose).
 - `appwrite`: uses Appwrite Storage with `APPWRITE_PROJECT_ID`, `APPWRITE_API_KEY`, `APPWRITE_BUCKET_ID`.
 
 ### Self-Healing Pipeline
@@ -187,7 +187,15 @@ docker compose --file dockerfiles/dockercompose/docker-compose.local.yml up --bu
 
 Starts Postgres with pgvector (`pgvector/pgvector:pg16`), Redis, a one-shot `migrate` service (including `CREATE EXTENSION IF NOT EXISTS vector`), web server (port 8000, healthchecked), Celery worker, and Celery Beat. Snapshots persist in the `snapshot_data` volume.
 
-### 3. Access
+### 3. Create the first admin user
+Open registration is disabled and email verification requires Brevo. For self-hosting, bootstrap an active org + admin directly:
+```bash
+docker compose --file dockerfiles/dockercompose/docker-compose.local.yml \
+  exec web python manage.py bootstrap_admin \
+  --email you@example.com --password 'ChooseAStrongPassword1!' --org "My Team"
+```
+
+### 4. Access
 - API: `http://localhost:8000/api/v1/`
 - Admin: `http://localhost:8000/sys-admin-panel/`
 - Trigger an immediate scrape: `POST /api/v1/competitors/<competitor_pk>/urls/<url_pk>/scrape/` (also available as "Scrape Now" in the UI)

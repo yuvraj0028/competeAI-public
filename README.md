@@ -19,12 +19,18 @@ Open-source competitive intelligence toolkit: monitor competitor websites, keep 
 
 ## Core flow (day one, no AI key required)
 
-1. **Register** a user + organization at `http://localhost:5173` (or `POST /api/v1/auth/register/`).
-2. **Add a competitor** and a **monitored URL** (Competitors → pick one → Add URL).
+1. **Create your first admin login** (open registration is disabled and signup email requires Brevo, so self-hosted installs use the bootstrap command — run from the repo root):
+   ```bash
+   docker compose --file backend/dockerfiles/dockercompose/docker-compose.local.yml \
+     exec web python manage.py bootstrap_admin \
+     --email you@example.com --password 'ChooseAStrongPassword1!' --org "My Team"
+   ```
+   Then sign in at `http://localhost:5173` with those credentials.
+2. **Add a competitor** and a **monitored URL** (Competitors → pick one → Add URL). Only public HTTP/HTTPS hosts are accepted (SSRF protection).
 3. **Click "Scrape Now"** on the URL, or call `POST /api/v1/competitors/<competitor_pk>/urls/<url_pk>/scrape/`.
-   The Celery worker collects the page with Playwright, hashes it, stores the HTML snapshot locally, and runs change detection against the previous snapshot.
-4. **See the change**: change events (`GET /api/v1/signals/` and the dashboard) show severity, affected sections, and a timestamped diff. Repeat after editing the target page (or point at two different URLs) to see a second snapshot and diff.
-5. **Optional AI layer**: set `GEMINI_API_KEY` to enable signal classification, summaries, and battlecards. Everything above works without it.
+   The Celery worker fetches the page, hashes it, stores the HTML snapshot locally, and runs change detection against the previous snapshot. Unchanged pages are deduped by hash.
+4. **See the change**: edit a public page you control and click **Scrape Now** again. `GET /api/v1/signals/` and the dashboard show a timestamped signal with severity, change ratio, and affected sections (rule-based structural diff, no AI key needed). Snapshots are files in the `snapshot_data` volume.
+5. **Optional AI layer**: set `GEMINI_API_KEY` to enrich signals with AI-written summaries, impact analysis, and battlecards. Everything above works without it.
 
 Scheduled re-checks run via Celery Beat; the interval is configurable with `SCRAPE_INTERVAL_HOURS` (default 360h / 15 days, set `24` or `1` for fast local feedback). "Scrape Now" always works on demand.
 
@@ -59,7 +65,7 @@ This starts:
 - `worker` — Celery worker (Playwright scraping + change detection)
 - `beat` — Celery Beat scheduler
 
-Snapshots are written to the `snapshot_data` volume at `/app/snapshots`. Postgres data lives in `postgres_data`.
+Snapshots are written to the `snapshot_data` volume at `/data/snapshots`. Postgres data lives in `postgres_data`.
 
 ### 3) Start frontend
 
@@ -102,7 +108,7 @@ Key backend variables:
 | `DATABASE_URL` | `postgresql://postgres:postgres@db:5432/competeai` | Postgres DSN |
 | `REDIS_URL` | `redis://redis:6379/0` | Celery broker |
 | `STORAGE_BACKEND` | `local` | `local` or `appwrite` |
-| `STORAGE_LOCAL_PATH` | `/app/snapshots` | Local snapshot directory (volume-mounted in compose) |
+| `STORAGE_LOCAL_PATH` | `/data/snapshots` | Local snapshot directory (volume-mounted in compose) |
 | `SCRAPE_INTERVAL_HOURS` | `24` in `.env.example` (360 in settings) | Scheduled re-check interval |
 | `AD_SCRAPE_INTERVAL_DAYS` | `20` | Scheduled Meta Ad Library interval |
 | `GEMINI_API_KEY` | empty | Optional BYO key for AI features |

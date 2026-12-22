@@ -26,6 +26,11 @@ class ClassificationService:
             logger.error(f"ChangeEvent {event_id} does not exist.")
             return None
 
+        # Without an AI key, produce a deterministic signal from the structural
+        # diff so the core monitoring loop works on a fresh self-hosted install.
+        if not getattr(django_settings, "GEMINI_API_KEY", ""):
+            return self._create_heuristic_signal(event)
+
         # Prepare organization context
         org = event.organization
         context_parts = []
@@ -113,3 +118,71 @@ class ClassificationService:
             event.ai_status = ChangeEvent.AiStatus.FAILED
             event.save(update_fields=['ai_status'])
             return None
+
+    @staticmethod
+    def _create_heuristic_signal(event: ChangeEvent) -> Signal:
+        """Create a rule-based Signal from a ChangeEvent when no AI key is set."""
+        diff = event.raw_diff or {}
+        modified = diff.get('modified_sections', [])
+        added = diff.get('added_sections', [])
+        removed = diff.get('removed_sections', [])
+
+        if event.change_type == ChangeEvent.ChangeType.INITIAL:
+            title = f"Initial snapshot captured for {event.competitor.name}"
+            summary = (
+                f"First snapshot of {event.monitored_url.url} was stored. "
+                "Future scrapes will be diffed against this baseline."
+            )
+            impact = Signal.ImpactLevel.LOW
+        else:
+            sections = list(dict.fromkeys(event.affected_sections or []))[:5]
+            title = (
+                f"Page changed on {event.competitor.name} "
+                f"({len(sections)} section{'s' if len(sections) != 1 else ''})"
+            )
+            evidence = []
+            for item in modified[:3]:
+                evidence.append(f"Modified '{item.get('key')}'")
+            for item in added[:3]:
+                evidence.append(f"Added '{item.get('key')}'")
+            for item in removed[:3]:
+                evidence.append(f"Removed '{item.get('key')}'")
+            summary = (
+                f"{event.change_ratio * 100:.1f}% structural change on "
+                f"{event.monitored_url.url} (severity {event.severity}/10). "
+                + ("Affected: " + ", ".join(evidence) + "." if evidence else "")
+            )
+            if event.severity >= 8:
+                impact = Signal.ImpactLevel.HIGH
+            elif event.severity >= 5:
+                impact = Signal.ImpactLevel.MEDIUM
+            else:
+                impact = Signal.ImpactLevel.LOW
+
+        signal = Signal.objects.create(
+            organization=event.organization,
+            competitor=event.competitor,
+            change_event=event,
+            signal_type='page_change',
+            title=title[:255],
+            summary=summary,
+            impact=impact,
+            confidence=1.0,
+            data={
+                'classification': 'heuristic',
+                'note': 'Rule-based structural diff; set GEMINI_API_KEY for AI analysis.',
+                'change_ratio': event.change_ratio,
+                'severity': event.severity,
+                'affected_sections': event.affected_sections,
+                'raw_diff': diff,
+            },
+            source_url=event.monitored_url.url,
+        )
+        event.ai_status = ChangeEvent.AiStatus.SKIPPED
+        event.ai_summary = summary
+        event.save(update_fields=['ai_status', 'ai_summary'])
+        logger.info(
+            "Created heuristic signal (no GEMINI_API_KEY)",
+            extra={"signal_id": signal.id, "event_id": event.id},
+        )
+        return signal
