@@ -42,8 +42,13 @@ RUN apt-get update && apt-get install -y \
 COPY --from=builder /usr/local/lib/python3.12/site-packages/ /usr/local/lib/python3.12/site-packages/
 COPY --from=builder /usr/local/bin/ /usr/local/bin/
 
-# Install playwright browsers AND their system dependencies
-RUN playwright install chromium && playwright install-deps chromium
+# Install playwright browsers AND their system dependencies.
+# Disable recommends/suggests to avoid pulling ~100MB of optional apt packages
+# (manpages, perl, gcc, etc.) on a fresh local build.
+RUN printf 'APT::Install-Recommends "0";\nAPT::Install-Suggests "0";\n' \
+      > /etc/apt/apt.conf.d/99norecommends \
+    && playwright install chromium \
+    && playwright install-deps chromium
 
 # Copy project files
 COPY . .
