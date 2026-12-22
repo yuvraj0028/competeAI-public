@@ -4,6 +4,8 @@ Open-source competitive intelligence toolkit: monitor competitor websites, keep 
 
 > Status: early open-source release (v0.1.0 direction). Expect rough edges. Read **Limitations** before relying on it.
 
+![CompeteAI demo: add a URL, scrape, and view a change signal](docs/demo.gif)
+
 ## What this is (and is not)
 
 **CompeteAI helps you:**
@@ -123,7 +125,6 @@ Key backend variables:
 - This codebase evolved from a SaaS product; some modules/features may be incomplete, experimental, or require third-party accounts.
 - Scraping competitor sites may violate those sites' terms or local laws—**you are responsible** for compliance.
 - AI features depend on external providers and can incur cost; use budgets/limits and your own keys.
-- Demo GIF/screenshots are being prepared; for now the core flow above is the fastest way to see a real diff.
 
 ## Repository layout
 
