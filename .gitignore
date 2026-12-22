@@ -1,7 +1,8 @@
 .venv
 .mypy_cache
 .vscode
-/docs
+/docs/*
+!/docs/demo.gif
 .zed
 pyrightconfig.json
 
