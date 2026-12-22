@@ -1,3 +1,3 @@
 class AppwriteStorageError(Exception):
-    """Raised when Appwrite storage operations fail."""
+    """Raised when snapshot storage operations fail (name kept for compatibility)."""
     pass
